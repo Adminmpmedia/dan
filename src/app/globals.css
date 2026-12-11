@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+:root {
+  --dav-navy: #0b1f4b;
+  --dav-navy-dark: #071535;
+  --dav-royal: #1450c8;
+  --dav-gold: #f5b400;
+  --dav-gold-soft: #fef6d8;
+  --dav-bg: #f4f6fb;
+  --dav-card: #ffffff;
+  --dav-border: #e4e9f2;
+  --dav-text: #0f172a;
+  --dav-muted: #64748b;
+  --dav-present: #16a34a;
+  --dav-present-bg: #dcfce7;
+  --dav-absent: #dc2626;
+  --dav-absent-bg: #fee2e2;
+}
+
+@theme inline {
+  --color-background: var(--dav-bg);
+  --color-foreground: var(--dav-text);
+  --font-sans: "Plus Jakarta Sans", "Inter", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+html,
+body {
+  background-color: var(--dav-bg);
+  color: var(--dav-text);
+  overflow-x: hidden;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp 0.28s ease-out both;
+}
