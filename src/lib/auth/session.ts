@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -10,53 +11,48 @@ export interface AuthContext {
   teacher: TeacherRecord | null;
 }
 
-export async function getAuthContext(): Promise<AuthContext | null> {
+type JoinedProfileRow = Profile & {
+  admins: AdminRecord | AdminRecord[] | null;
+  teachers: TeacherRecord | TeacherRecord[] | null;
+};
+
+function unwrapOne<T>(val: T | T[] | null | undefined): T | null {
+  if (!val) return null;
+  return Array.isArray(val) ? val[0] ?? null : val;
+}
+
+export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
   const supabase = await createClient();
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser();
 
-  if (error || !user) {
+  // getClaims() validates the JWT signature via JWKS locally in ~1ms
+  // instead of making an extra Auth server round-trip on every request.
+  const { data: claimsData, error: claimsErr } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
+
+  if (claimsErr || !userId) {
     return null;
   }
 
-  const { data: profile } = await supabase
+  // Single joined query for profile + admin + teacher instead of 3 sequential queries.
+  const { data: row } = await supabase
     .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .single<Profile>();
+    .select("*, admins(*), teachers:teachers!teachers_profile_id_fkey(*)")
+    .eq("id", userId)
+    .single<JoinedProfileRow>();
 
-  if (!profile) {
+  if (!row) {
     return null;
   }
 
-  let admin: AdminRecord | null = null;
-  let teacher: TeacherRecord | null = null;
-
-  if (profile.role === "admin") {
-    const { data } = await supabase
-      .from("admins")
-      .select("*")
-      .eq("profile_id", profile.id)
-      .single<AdminRecord>();
-    admin = data ?? null;
-  } else if (profile.role === "teacher") {
-    const { data } = await supabase
-      .from("teachers")
-      .select("*")
-      .eq("profile_id", profile.id)
-      .single<TeacherRecord>();
-    teacher = data ?? null;
-  }
+  const { admins, teachers, ...profile } = row;
 
   return {
-    userId: user.id,
+    userId,
     profile,
-    admin,
-    teacher,
+    admin: profile.role === "admin" ? unwrapOne(admins) : null,
+    teacher: profile.role === "teacher" ? unwrapOne(teachers) : null,
   };
-}
+});
 
 export async function requireAdminPage(): Promise<AuthContext> {
   const ctx = await getAuthContext();

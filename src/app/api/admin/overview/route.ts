@@ -10,44 +10,34 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const dateParam = searchParams.get("date") || new Date().toISOString().slice(0, 10);
 
-  const { data: currentSession } = await supabase
-    .from("academic_sessions")
-    .select("*")
-    .eq("is_current", true)
-    .maybeSingle();
+  const sevenDaysAgo = new Date(dateParam + "T00:00:00");
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
+  const start7 = sevenDaysAgo.toISOString().slice(0, 10);
 
-  const sessionId = currentSession?.id ?? null;
+  const sixMonthsStart = new Date(dateParam + "T00:00:00");
+  sixMonthsStart.setMonth(sixMonthsStart.getMonth() - 5);
+  sixMonthsStart.setDate(1);
+  const start6M = sixMonthsStart.toISOString().slice(0, 10);
 
   const [
-    studentsRes,
-    teachersRes,
-    classesRes,
+    sessionRes,
+    studentsCountRes,
+    teachersCountRes,
+    classesCountRes,
     todayAttRes,
     teacherAttRes,
     pendingReqRes,
     activitiesRes,
     notificationsRes,
+    rangeAttRes,
   ] = await Promise.all([
-    sessionId
-      ? supabase
-          .from("students")
-          .select("id, full_name, roll_number, class_id, section_id", { count: "exact" })
-          .eq("academic_session_id", sessionId)
-          .eq("status", "active")
-      : supabase
-          .from("students")
-          .select("id, full_name, roll_number, class_id, section_id", { count: "exact" })
-          .eq("status", "active"),
+    supabase.from("academic_sessions").select("*").eq("is_current", true).maybeSingle(),
     supabase
-      .from("teachers")
-      .select("id, is_active, profiles(full_name, username, avatar_url)")
-      .eq("is_active", true),
-    sessionId
-      ? supabase
-          .from("classes")
-          .select("id, name", { count: "exact" })
-          .eq("academic_session_id", sessionId)
-      : supabase.from("classes").select("id, name", { count: "exact" }),
+      .from("students")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "active"),
+    supabase.from("teachers").select("id", { count: "exact", head: true }).eq("is_active", true),
+    supabase.from("classes").select("id", { count: "exact", head: true }),
     supabase
       .from("attendance")
       .select(
@@ -72,11 +62,17 @@ export async function GET(request: Request) {
       .select("id", { count: "exact", head: true })
       .in("recipient_role", ["admin", "all"])
       .eq("is_read", false),
+    supabase
+      .from("attendance")
+      .select("attendance_date, status")
+      .gte("attendance_date", start6M)
+      .lte("attendance_date", dateParam),
   ]);
 
-  const totalStudents = studentsRes.count ?? 0;
-  const totalTeachers = teachersRes.data?.length ?? 0;
-  const totalClasses = classesRes.count ?? 0;
+  const currentSession = sessionRes.data ?? null;
+  const totalStudents = studentsCountRes.count ?? 0;
+  const totalTeachers = teachersCountRes.count ?? 0;
+  const totalClasses = classesCountRes.count ?? 0;
 
   const todayAtt = todayAttRes.data ?? [];
   const presentStudents = todayAtt.filter((a) => a.status === "PRESENT").length;
@@ -105,47 +101,13 @@ export async function GET(request: Request) {
       };
     });
 
-  // 7-day real attendance trend
-  const sevenDaysAgo = new Date(dateParam);
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-  const start7 = sevenDaysAgo.toISOString().slice(0, 10);
-
-  const { data: weekRows } = await supabase
-    .from("attendance")
-    .select("attendance_date, status")
-    .gte("attendance_date", start7)
-    .lte("attendance_date", dateParam);
-
+  // Compute BOTH 7-day trend and 6-month analytics from the single rangeAttRes query
   const dayMap = new Map<string, { present: number; total: number }>();
   for (let i = 0; i < 7; i++) {
     const d = new Date(sevenDaysAgo);
     d.setDate(sevenDaysAgo.getDate() + i);
     dayMap.set(d.toISOString().slice(0, 10), { present: 0, total: 0 });
   }
-  for (const row of weekRows ?? []) {
-    const entry = dayMap.get(row.attendance_date);
-    if (entry) {
-      entry.total += 1;
-      if (row.status === "PRESENT") entry.present += 1;
-    }
-  }
-  const weeklyTrend = Array.from(dayMap.entries()).map(([date, stats]) => ({
-    date,
-    label: new Date(date + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" }),
-    present: stats.present,
-    total: stats.total,
-    percentage: stats.total > 0 ? Math.round((stats.present / stats.total) * 1000) / 10 : 0,
-  }));
-
-  // 6-month real attendance analytics
-  const sixMonthsStart = new Date(dateParam);
-  sixMonthsStart.setMonth(sixMonthsStart.getMonth() - 5);
-  sixMonthsStart.setDate(1);
-  const { data: monthRows } = await supabase
-    .from("attendance")
-    .select("attendance_date, status")
-    .gte("attendance_date", sixMonthsStart.toISOString().slice(0, 10))
-    .lte("attendance_date", dateParam);
 
   const monthMap = new Map<string, { label: string; present: number; total: number }>();
   for (let i = 0; i < 6; i++) {
@@ -158,14 +120,31 @@ export async function GET(request: Request) {
       total: 0,
     });
   }
-  for (const row of monthRows ?? []) {
-    const key = row.attendance_date.slice(0, 7);
-    const entry = monthMap.get(key);
-    if (entry) {
-      entry.total += 1;
-      if (row.status === "PRESENT") entry.present += 1;
+
+  for (const row of rangeAttRes.data ?? []) {
+    if (row.attendance_date >= start7) {
+      const dEntry = dayMap.get(row.attendance_date);
+      if (dEntry) {
+        dEntry.total += 1;
+        if (row.status === "PRESENT") dEntry.present += 1;
+      }
+    }
+    const mKey = row.attendance_date.slice(0, 7);
+    const mEntry = monthMap.get(mKey);
+    if (mEntry) {
+      mEntry.total += 1;
+      if (row.status === "PRESENT") mEntry.present += 1;
     }
   }
+
+  const weeklyTrend = Array.from(dayMap.entries()).map(([date, stats]) => ({
+    date,
+    label: new Date(date + "T00:00:00").toLocaleDateString("en-IN", { weekday: "short" }),
+    present: stats.present,
+    total: stats.total,
+    percentage: stats.total > 0 ? Math.round((stats.present / stats.total) * 1000) / 10 : 0,
+  }));
+
   const monthlyAnalytics = Array.from(monthMap.entries()).map(([month, s]) => ({
     month,
     label: s.label,

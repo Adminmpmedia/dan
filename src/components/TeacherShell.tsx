@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -15,6 +15,7 @@ import {
   GraduationCap,
 } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
+import { invalidateCache } from "@/lib/utils/fastFetch";
 import type { Profile } from "@/lib/types/database";
 
 const TEACHER_NAV = [
@@ -38,9 +39,26 @@ export function TeacherShell({
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [navTarget, setNavTarget] = useState<string | null>(null);
+
+  const effectiveTarget = navTarget && navTarget !== pathname ? navTarget : null;
+  const activePath = effectiveTarget ?? pathname;
+  const isNavigating = effectiveTarget !== null;
+
+  useEffect(() => {
+    TEACHER_NAV.forEach((n) => router.prefetch(n.href));
+  }, [router]);
+
+  function handleNavClick(href: string) {
+    if (href !== pathname) {
+      setNavTarget(href);
+    }
+    setDrawerOpen(false);
+  }
 
   async function handleLogout() {
     setLoggingOut(true);
+    invalidateCache();
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/teacher/login");
     router.refresh();
@@ -48,6 +66,12 @@ export function TeacherShell({
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f8fafc] text-slate-900 pb-16 md:pb-0">
+      {isNavigating && (
+        <div className="fixed top-0 inset-x-0 h-1 bg-[#0b1f4b]/20 z-50 overflow-hidden">
+          <div className="h-full w-1/3 bg-gradient-to-r from-[#f5b400] via-white to-[#f5b400] nav-progress-bar" />
+        </div>
+      )}
+
       {/* Distinct Teacher Top Bar (Deep Navy + Golden Yellow Ribbon) */}
       <header className="sticky top-0 z-30 bg-[#0b1f4b] text-white border-b-4 border-[#f5b400] shadow-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
@@ -62,20 +86,21 @@ export function TeacherShell({
             <BrandLogo size="sm" dark subtitle="Faculty & Attendance Portal" />
           </div>
 
-          {/* Desktop Horizontal Navigation */}
           <nav className="hidden md:flex items-center gap-1">
             {TEACHER_NAV.map((item) => {
               const Icon = item.icon;
               const active =
                 item.href === "/teacher"
-                  ? pathname === "/teacher"
-                  : pathname.startsWith(item.href);
+                  ? activePath === "/teacher"
+                  : activePath.startsWith(item.href);
 
               return (
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold transition ${
+                  prefetch={true}
+                  onClick={() => handleNavClick(item.href)}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm font-semibold transition-all duration-150 ${
                     active
                       ? "bg-[#f5b400] text-[#0b1f4b] shadow-sm"
                       : "text-slate-200 hover:bg-white/10 hover:text-white"
@@ -88,10 +113,11 @@ export function TeacherShell({
             })}
           </nav>
 
-          {/* Profile & Logout */}
           <div className="flex items-center gap-2.5">
             <Link
               href="/teacher/settings"
+              prefetch={true}
+              onClick={() => handleNavClick("/teacher/settings")}
               className="hidden sm:flex items-center gap-2 bg-white/10 hover:bg-white/15 px-3 py-1.5 rounded-xl transition"
             >
               <GraduationCap className="w-4 h-4 text-[#f5b400]" />
@@ -138,13 +164,14 @@ export function TeacherShell({
                 const Icon = item.icon;
                 const active =
                   item.href === "/teacher"
-                    ? pathname === "/teacher"
-                    : pathname.startsWith(item.href);
+                    ? activePath === "/teacher"
+                    : activePath.startsWith(item.href);
                 return (
                   <Link
                     key={item.href}
                     href={item.href}
-                    onClick={() => setDrawerOpen(false)}
+                    prefetch={true}
+                    onClick={() => handleNavClick(item.href)}
                     className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold ${
                       active
                         ? "bg-[#0b1f4b] text-[#f5b400]"
@@ -170,7 +197,6 @@ export function TeacherShell({
         </div>
       )}
 
-      {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
         {children}
       </main>
@@ -181,12 +207,14 @@ export function TeacherShell({
           const Icon = item.icon;
           const active =
             item.href === "/teacher"
-              ? pathname === "/teacher"
-              : pathname.startsWith(item.href);
+              ? activePath === "/teacher"
+              : activePath.startsWith(item.href);
           return (
             <Link
               key={item.href}
               href={item.href}
+              prefetch={true}
+              onClick={() => handleNavClick(item.href)}
               className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg text-[11px] font-semibold ${
                 active ? "text-[#0b1f4b]" : "text-slate-500"
               }`}

@@ -3,6 +3,7 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Search, Users } from "lucide-react";
+import { fetchWithCache, getCachedData } from "@/lib/utils/fastFetch";
 
 interface StudentRow {
   id: string;
@@ -17,28 +18,51 @@ interface StudentRow {
 
 function TeacherStudentsInner() {
   const searchParams = useSearchParams();
-  const [students, setStudents] = useState<StudentRow[]>([]);
-  const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
   const classId = searchParams.get("class_id") ?? "";
   const sectionId = searchParams.get("section_id") ?? "";
-
-  async function loadStudents() {
-    setLoading(true);
+  const url = (() => {
     const params = new URLSearchParams();
     if (classId) params.set("class_id", classId);
     if (sectionId) params.set("section_id", sectionId);
-    if (search.trim()) params.set("search", search.trim());
-    const res = await fetch(`/api/teacher/students?${params.toString()}`);
-    const data = await res.json();
+    const qs = params.toString();
+    return qs ? `/api/teacher/students?${qs}` : "/api/teacher/students";
+  })();
+
+  const cachedInit = getCachedData<{ students: StudentRow[] }>(url);
+  const [students, setStudents] = useState<StudentRow[]>(cachedInit?.students ?? []);
+  const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(!cachedInit);
+
+  async function loadStudents(force = false) {
+    const data = await fetchWithCache<{ students: StudentRow[] }>(url, {
+      force,
+      freshWindowMs: 20000,
+    });
     setStudents(data.students ?? []);
     setLoading(false);
   }
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadStudents());
+    const cached = getCachedData<{ students: StudentRow[] }>(url);
+    if (cached) {
+      Promise.resolve().then(() => {
+        setStudents(cached.students ?? []);
+        setLoading(false);
+      });
+    }
+    void Promise.resolve().then(() => loadStudents(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [classId, sectionId]);
+  }, [url]);
+
+  const q = search.trim().toLowerCase();
+  const filteredStudents = q
+    ? students.filter(
+        (s) =>
+          s.full_name.toLowerCase().includes(q) ||
+          s.roll_number.toLowerCase().includes(q) ||
+          s.admission_number.toLowerCase().includes(q)
+      )
+    : students;
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -54,22 +78,21 @@ function TeacherStudentsInner() {
         <input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && loadStudents()}
           placeholder="Search student by name or roll number..."
           className="flex-1 text-sm focus:outline-none"
         />
         <button
-          onClick={loadStudents}
+          onClick={() => void loadStudents(true)}
           className="px-4 py-1.5 rounded-xl bg-[#0b1f4b] text-[#f5b400] text-xs font-bold cursor-pointer"
         >
-          Search
+          Refresh
         </button>
       </div>
 
       <div className="bg-white rounded-2xl border border-[#e4e9f2] shadow-xs overflow-hidden">
         {loading ? (
           <p className="p-8 text-center text-sm text-slate-500">Loading students...</p>
-        ) : students.length === 0 ? (
+        ) : filteredStudents.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <Users className="w-10 h-10 text-slate-300 mx-auto" />
             <p className="text-sm text-slate-500">No assigned students match this filter.</p>
@@ -88,7 +111,7 @@ function TeacherStudentsInner() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {students.map((st) => (
+                {filteredStudents.map((st) => (
                   <tr key={st.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 font-mono font-bold text-[#0b1f4b]">
                       {st.roll_number}

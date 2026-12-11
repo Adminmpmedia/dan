@@ -12,6 +12,7 @@ import {
   X,
   Search,
 } from "lucide-react";
+import { fetchWithCache, getCachedData, invalidateCache } from "@/lib/utils/fastFetch";
 
 interface TeacherItem {
   id: string;
@@ -56,12 +57,18 @@ interface SubjectItem {
 }
 
 export default function AdminTeachersPage() {
-  const [teachers, setTeachers] = useState<TeacherItem[]>([]);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [sections, setSections] = useState<SectionItem[]>([]);
-  const [subjects, setSubjects] = useState<SubjectItem[]>([]);
+  const cachedT = getCachedData<{ teachers: TeacherItem[] }>("/api/admin/teachers");
+  const cachedA = getCachedData<{
+    classes: ClassItem[];
+    sections: SectionItem[];
+    subjects: SubjectItem[];
+  }>("/api/admin/academics");
+  const [teachers, setTeachers] = useState<TeacherItem[]>(cachedT?.teachers ?? []);
+  const [classes, setClasses] = useState<ClassItem[]>(cachedA?.classes ?? []);
+  const [sections, setSections] = useState<SectionItem[]>(cachedA?.sections ?? []);
+  const [subjects, setSubjects] = useState<SubjectItem[]>(cachedA?.subjects ?? []);
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedT);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
 
@@ -93,14 +100,18 @@ export default function AdminTeachersPage() {
     attendance: { id: string; attendance_date: string; status: string; check_in_time: string | null }[];
   } | null>(null);
 
-  async function loadAll() {
-    setLoading(true);
-    const [tRes, aRes] = await Promise.all([
-      fetch("/api/admin/teachers"),
-      fetch("/api/admin/academics"),
+  async function loadAll(force = false) {
+    const [tData, aData] = await Promise.all([
+      fetchWithCache<{ teachers: TeacherItem[] }>("/api/admin/teachers", {
+        force,
+        freshWindowMs: 15000,
+      }),
+      fetchWithCache<{
+        classes: ClassItem[];
+        sections: SectionItem[];
+        subjects: SubjectItem[];
+      }>("/api/admin/academics", { force, freshWindowMs: 25000 }),
     ]);
-    const tData = await tRes.json();
-    const aData = await aRes.json();
     setTeachers(tData.teachers ?? []);
     setClasses(aData.classes ?? []);
     setSections(aData.sections ?? []);
@@ -109,7 +120,7 @@ export default function AdminTeachersPage() {
   }
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadAll());
+    void Promise.resolve().then(() => loadAll(false));
   }, []);
 
   function generateTempPassword() {
@@ -198,23 +209,30 @@ export default function AdminTeachersPage() {
       return;
     }
     setModalOpen(false);
+    invalidateCache("/api/admin/");
     setFeedback(
       editing
         ? "Teacher information updated."
         : `Teacher "${form.full_name}" added. Credentials: @${form.username} / ${form.password}`
     );
-    await loadAll();
+    await loadAll(true);
   }
 
   async function toggleActive(t: TeacherItem) {
+    setTeachers((prev) =>
+      prev.map((item) => (item.id === t.id ? { ...item, is_active: !t.is_active } : item))
+    );
     const res = await fetch(`/api/admin/teachers/${t.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ is_active: !t.is_active }),
     });
     if (res.ok) {
+      invalidateCache("/api/admin/");
       setFeedback(`${t.profiles.full_name} is now ${!t.is_active ? "Active" : "Deactivated"}.`);
-      await loadAll();
+      await loadAll(true);
+    } else {
+      await loadAll(true);
     }
   }
 
@@ -240,10 +258,14 @@ export default function AdminTeachersPage() {
     if (!confirm(`Permanently delete teacher ${t.profiles.full_name} (@${t.profiles.username})?`)) {
       return;
     }
+    setTeachers((prev) => prev.filter((item) => item.id !== t.id));
     const res = await fetch(`/api/admin/teachers/${t.id}`, { method: "DELETE" });
     if (res.ok) {
+      invalidateCache("/api/admin/");
       setFeedback(`Deleted teacher ${t.profiles.full_name}.`);
-      await loadAll();
+      await loadAll(true);
+    } else {
+      await loadAll(true);
     }
   }
 

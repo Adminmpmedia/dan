@@ -12,6 +12,7 @@ import {
   Download,
 } from "lucide-react";
 import { exportToExcel, parseSpreadsheetFile } from "@/lib/utils/export";
+import { fetchWithCache, getCachedData, invalidateCache } from "@/lib/utils/fastFetch";
 
 interface StudentRow {
   id: string;
@@ -41,13 +42,17 @@ interface SectionItem {
 }
 
 export default function AdminStudentsPage() {
-  const [students, setStudents] = useState<StudentRow[]>([]);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [sections, setSections] = useState<SectionItem[]>([]);
+  const cachedStudentsInit = getCachedData<{ students: StudentRow[] }>("/api/admin/students");
+  const cachedAcademicsInit = getCachedData<{ classes: ClassItem[]; sections: SectionItem[] }>(
+    "/api/admin/academics"
+  );
+  const [students, setStudents] = useState<StudentRow[]>(cachedStudentsInit?.students ?? []);
+  const [classes, setClasses] = useState<ClassItem[]>(cachedAcademicsInit?.classes ?? []);
+  const [sections, setSections] = useState<SectionItem[]>(cachedAcademicsInit?.sections ?? []);
   const [filterClass, setFilterClass] = useState("");
   const [filterSection, setFilterSection] = useState("");
   const [search, setSearch] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedStudentsInit);
   const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
 
@@ -81,20 +86,29 @@ export default function AdminStudentsPage() {
   } | null>(null);
 
   async function loadAcademics() {
-    const res = await fetch("/api/admin/academics");
-    const data = await res.json();
+    const data = await fetchWithCache<{ classes: ClassItem[]; sections: SectionItem[] }>(
+      "/api/admin/academics",
+      { freshWindowMs: 25000 }
+    );
     setClasses(data.classes ?? []);
     setSections(data.sections ?? []);
   }
 
-  async function loadStudents() {
-    setLoading(true);
+  async function loadStudents(force = false) {
     const params = new URLSearchParams();
     if (filterClass) params.set("class_id", filterClass);
     if (filterSection) params.set("section_id", filterSection);
-    if (search.trim()) params.set("search", search.trim());
-    const res = await fetch(`/api/admin/students?${params.toString()}`);
-    const data = await res.json();
+    const qs = params.toString();
+    const url = qs ? `/api/admin/students?${qs}` : "/api/admin/students";
+    const cached = getCachedData<{ students: StudentRow[] }>(url);
+    if (cached && !force) {
+      setStudents(cached.students ?? []);
+      setLoading(false);
+    }
+    const data = await fetchWithCache<{ students: StudentRow[] }>(url, {
+      force,
+      freshWindowMs: 10000,
+    });
     setStudents(data.students ?? []);
     setLoading(false);
   }
@@ -164,16 +178,21 @@ export default function AdminStudentsPage() {
       return;
     }
     setModalOpen(false);
+    invalidateCache("/api/admin/");
     setFeedback(editing ? "Student record updated." : "New student added.");
-    await loadStudents();
+    await loadStudents(true);
   }
 
   async function handleDelete(s: StudentRow) {
     if (!confirm(`Delete student ${s.full_name} (Roll ${s.roll_number})?`)) return;
+    setStudents((prev) => prev.filter((item) => item.id !== s.id));
     const res = await fetch(`/api/admin/students/${s.id}`, { method: "DELETE" });
     if (res.ok) {
+      invalidateCache("/api/admin/");
       setFeedback(`Deleted ${s.full_name}.`);
-      await loadStudents();
+      await loadStudents(true);
+    } else {
+      await loadStudents(true);
     }
   }
 
@@ -209,8 +228,9 @@ export default function AdminStudentsPage() {
     }
     setImportOpen(false);
     setImportRows([]);
+    invalidateCache("/api/admin/");
     setFeedback(`Imported ${data.imported} students (${data.skipped} skipped).`);
-    await loadStudents();
+    await loadStudents(true);
   }
 
   function downloadSampleTemplate() {
@@ -289,15 +309,15 @@ export default function AdminStudentsPage() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && loadStudents()}
+            onKeyDown={(e) => e.key === "Enter" && void loadStudents(true)}
             placeholder="Search by student name, roll no, or admission no..."
             className="flex-1 text-sm focus:outline-none"
           />
           <button
-            onClick={loadStudents}
-            className="text-xs font-bold text-[#1450c8] px-2 py-1 rounded-lg bg-blue-50"
+            onClick={() => void loadStudents(true)}
+            className="text-xs font-bold text-[#1450c8] px-2 py-1 rounded-lg bg-blue-50 cursor-pointer"
           >
-            Search
+            Refresh
           </button>
         </div>
         <select
@@ -331,68 +351,84 @@ export default function AdminStudentsPage() {
       <div className="bg-white rounded-2xl border border-[#e4e9f2] shadow-xs overflow-hidden">
         {loading ? (
           <p className="p-8 text-center text-sm text-slate-500">Loading students...</p>
-        ) : students.length === 0 ? (
-          <p className="p-8 text-center text-sm text-slate-500">
-            No students found. Create classes/sections first, then add or import students.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
-                <tr>
-                  <th className="px-4 py-3.5">Roll No.</th>
-                  <th className="px-4 py-3.5">Student Name</th>
-                  <th className="px-4 py-3.5">Father&apos;s Name</th>
-                  <th className="px-4 py-3.5">Class / Sec</th>
-                  <th className="px-4 py-3.5">Admission No.</th>
-                  <th className="px-4 py-3.5">Mobile</th>
-                  <th className="px-4 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {students.map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3 font-mono font-bold text-[#0b1f4b]">{s.roll_number}</td>
-                    <td className="px-4 py-3 font-bold text-[#0b1f4b]">{s.full_name}</td>
-                    <td className="px-4 py-3 text-slate-600">{s.father_name}</td>
-                    <td className="px-4 py-3">
-                      <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 text-[#1450c8] text-xs font-bold">
-                        {s.classes?.name} - {s.sections?.name}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-slate-600">{s.admission_number}</td>
-                    <td className="px-4 py-3 text-slate-600">{s.mobile_number}</td>
-                    <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          onClick={() => viewProfile(s)}
-                          title="View Profile & Attendance"
-                          className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
-                        >
-                          <Eye className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => openEdit(s)}
-                          title="Edit Student"
-                          className="p-1.5 rounded-lg hover:bg-blue-50 text-[#1450c8] cursor-pointer"
-                        >
-                          <Edit3 className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(s)}
-                          title="Delete Student"
-                          className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
+        ) : (() => {
+          const q = search.trim().toLowerCase();
+          const displayedStudents = q
+            ? students.filter(
+                (s) =>
+                  s.full_name.toLowerCase().includes(q) ||
+                  s.roll_number.toLowerCase().includes(q) ||
+                  s.admission_number.toLowerCase().includes(q)
+              )
+            : students;
+
+          if (displayedStudents.length === 0) {
+            return (
+              <p className="p-8 text-center text-sm text-slate-500">
+                No students found matching your filter.
+              </p>
+            );
+          }
+
+          return (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th className="px-4 py-3.5">Roll No.</th>
+                    <th className="px-4 py-3.5">Student Name</th>
+                    <th className="px-4 py-3.5">Father&apos;s Name</th>
+                    <th className="px-4 py-3.5">Class / Sec</th>
+                    <th className="px-4 py-3.5">Admission No.</th>
+                    <th className="px-4 py-3.5">Mobile</th>
+                    <th className="px-4 py-3.5 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {displayedStudents.map((s) => (
+                    <tr key={s.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 font-mono font-bold text-[#0b1f4b]">{s.roll_number}</td>
+                      <td className="px-4 py-3 font-bold text-[#0b1f4b]">{s.full_name}</td>
+                      <td className="px-4 py-3 text-slate-600">{s.father_name}</td>
+                      <td className="px-4 py-3">
+                        <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 text-[#1450c8] text-xs font-bold">
+                          {s.classes?.name} - {s.sections?.name}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-600">{s.admission_number}</td>
+                      <td className="px-4 py-3 text-slate-600">{s.mobile_number}</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => viewProfile(s)}
+                            title="View Profile & Attendance"
+                            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 cursor-pointer"
+                          >
+                            <Eye className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => openEdit(s)}
+                            title="Edit Student"
+                            className="p-1.5 rounded-lg hover:bg-blue-50 text-[#1450c8] cursor-pointer"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(s)}
+                            title="Delete Student"
+                            className="p-1.5 rounded-lg hover:bg-red-50 text-red-600 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Add/Edit Student Modal */}

@@ -29,6 +29,17 @@ body {
   background-color: var(--dav-bg);
   color: var(--dav-text);
   overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Instant tactile feel on interactive elements */
+button,
+a {
+  touch-action: manipulation;
+}
+
+button:not(:disabled):active {
+  transform: scale(0.98);
 }
 
 ::-webkit-scrollbar {
@@ -52,7 +63,7 @@ body {
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -61,5 +72,18 @@ body {
 }
 
 .animate-fade-up {
-  animation: fadeSlideUp 0.28s ease-out both;
+  animation: fadeSlideUp 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes progressShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.nav-progress-bar {
+  animation: progressShimmer 1s ease-in-out infinite;
 }

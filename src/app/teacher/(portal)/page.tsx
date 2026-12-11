@@ -11,6 +11,7 @@ import {
   ClipboardCheck,
   History,
 } from "lucide-react";
+import { fetchWithCache, getCachedData } from "@/lib/utils/fastFetch";
 
 interface AssignedSection {
   class_id: string;
@@ -49,14 +50,25 @@ interface TeacherDashboardData {
 }
 
 export default function TeacherDashboardPage() {
-  const [data, setData] = useState<TeacherDashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cachedInit = getCachedData<TeacherDashboardData>("/api/teacher/dashboard");
+  const [data, setData] = useState<TeacherDashboardData | null>(cachedInit);
+  const [loading, setLoading] = useState(!cachedInit);
 
   useEffect(() => {
-    fetch("/api/teacher/dashboard")
-      .then((r) => r.json())
-      .then((d) => setData(d))
-      .finally(() => setLoading(false));
+    let active = true;
+    fetchWithCache<TeacherDashboardData>("/api/teacher/dashboard", { freshWindowMs: 10000 })
+      .then((d) => {
+        if (active) setData(d);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    // Warm up Teacher Students & Attendance endpoints in background
+    void fetchWithCache("/api/teacher/students", { freshWindowMs: 25000 });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const kpis = data?.kpis;

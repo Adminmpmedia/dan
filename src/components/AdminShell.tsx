@@ -20,6 +20,7 @@ import {
   Search,
 } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
+import { fetchWithCache, invalidateCache } from "@/lib/utils/fastFetch";
 import type { Profile } from "@/lib/types/database";
 
 interface NotificationItem {
@@ -42,13 +43,13 @@ const ADMIN_NAV = [
 ];
 
 function AdminNavList({
-  pathname,
+  activePath,
   pendingApprovals,
   onNavigate,
 }: {
-  pathname: string;
+  activePath: string;
   pendingApprovals: number;
-  onNavigate: () => void;
+  onNavigate: (href: string) => void;
 }) {
   return (
     <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
@@ -56,15 +57,16 @@ function AdminNavList({
         const Icon = item.icon;
         const active =
           item.href === "/admin"
-            ? pathname === "/admin"
-            : pathname.startsWith(item.href);
+            ? activePath === "/admin"
+            : activePath.startsWith(item.href);
 
         return (
           <Link
             key={item.href}
             href={item.href}
-            onClick={onNavigate}
-            className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+            prefetch={true}
+            onClick={() => onNavigate(item.href)}
+            className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition-all duration-150 ${
               active
                 ? "bg-[#1450c8] text-white shadow-md shadow-blue-900/20"
                 : "text-slate-600 hover:bg-slate-100 hover:text-[#0b1f4b]"
@@ -108,23 +110,33 @@ export function AdminShell({
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
+  const [navTarget, setNavTarget] = useState<string | null>(null);
+
+  const effectiveTarget = navTarget && navTarget !== pathname ? navTarget : null;
+  const activePath = effectiveTarget ?? pathname;
+  const isNavigating = effectiveTarget !== null;
 
   useEffect(() => {
-    fetch("/api/admin/notifications")
-      .then((r) => (r.ok ? r.json() : { notifications: [] }))
+    // Prefetch primary routes & fetch notifications once on mount (cached 30s)
+    ADMIN_NAV.forEach((n) => router.prefetch(n.href));
+    fetchWithCache<{ notifications: NotificationItem[] }>("/api/admin/notifications", {
+      freshWindowMs: 30000,
+    })
       .then((d) => setNotifications(d.notifications ?? []))
       .catch(() => {});
-  }, [pathname]);
+  }, [router]);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   async function markAllRead() {
-    await fetch("/api/admin/notifications", { method: "PATCH" });
     setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    await fetch("/api/admin/notifications", { method: "PATCH" });
+    invalidateCache("/api/admin/notifications");
   }
 
   async function handleLogout() {
     setLoggingOut(true);
+    invalidateCache();
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/admin/login");
     router.refresh();
@@ -133,11 +145,27 @@ export function AdminShell({
   function handleQuickSearch(e: React.FormEvent) {
     e.preventDefault();
     if (!searchTerm.trim()) return;
-    router.push(`/admin/students?search=${encodeURIComponent(searchTerm.trim())}`);
+    const url = `/admin/students?search=${encodeURIComponent(searchTerm.trim())}`;
+    setNavTarget("/admin/students");
+    router.push(url);
+  }
+
+  function handleNavClick(href: string) {
+    if (href !== pathname) {
+      setNavTarget(href);
+    }
+    setSidebarOpen(false);
   }
 
   return (
     <div className="min-h-screen flex bg-[#f4f6fb] text-slate-900">
+      {/* Instant Top Progress Indicator on Route Transition */}
+      {isNavigating && (
+        <div className="fixed top-0 inset-x-0 h-1 bg-[#0b1f4b]/15 z-50 overflow-hidden">
+          <div className="h-full w-1/3 bg-gradient-to-r from-[#1450c8] via-[#f5b400] to-[#1450c8] nav-progress-bar" />
+        </div>
+      )}
+
       {/* Desktop Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-68 lg:fixed lg:inset-y-0 p-3 z-30">
         <div className="flex flex-col flex-1 bg-white rounded-2xl shadow-sm border border-[#e4e9f2] overflow-hidden">
@@ -145,9 +173,9 @@ export function AdminShell({
             <BrandLogo size="md" dark subtitle="Admin Control Panel" />
           </div>
           <AdminNavList
-            pathname={pathname}
+            activePath={activePath}
             pendingApprovals={pendingApprovals}
-            onNavigate={() => setSidebarOpen(false)}
+            onNavigate={handleNavClick}
           />
           <div className="p-3 border-t border-slate-100">
             <button
@@ -181,9 +209,9 @@ export function AdminShell({
               </button>
             </div>
             <AdminNavList
-              pathname={pathname}
+              activePath={activePath}
               pendingApprovals={pendingApprovals}
-              onNavigate={() => setSidebarOpen(false)}
+              onNavigate={handleNavClick}
             />
             <div className="p-3 border-t border-slate-100">
               <button
@@ -201,7 +229,6 @@ export function AdminShell({
 
       {/* Main Content Column */}
       <div className="flex-1 flex flex-col min-w-0 lg:pl-68">
-        {/* Top Header */}
         <header className="sticky top-0 z-20 bg-[#f4f6fb]/90 backdrop-blur-md border-b border-[#e4e9f2] px-4 sm:px-6 py-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -215,7 +242,7 @@ export function AdminShell({
               <div className="min-w-0">
                 <h1 className="text-base sm:text-lg font-bold text-[#0b1f4b] truncate">
                   {ADMIN_NAV.find((n) =>
-                    n.href === "/admin" ? pathname === "/admin" : pathname.startsWith(n.href)
+                    n.href === "/admin" ? activePath === "/admin" : activePath.startsWith(n.href)
                   )?.label ?? "Admin Panel"}
                 </h1>
                 <p className="text-xs text-slate-500 hidden sm:block truncate">
@@ -236,12 +263,11 @@ export function AdminShell({
                 />
               </form>
 
-              {/* Notifications Bell */}
               <div className="relative">
                 <button
                   onClick={() => {
                     setNotifOpen((o) => !o);
-                    if (!notifOpen && unreadCount > 0) markAllRead();
+                    if (!notifOpen && unreadCount > 0) void markAllRead();
                   }}
                   className="relative p-2 rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                   aria-label="Notifications"
@@ -284,9 +310,10 @@ export function AdminShell({
                 )}
               </div>
 
-              {/* Admin Profile Chip */}
               <Link
                 href="/admin/settings"
+                prefetch={true}
+                onClick={() => handleNavClick("/admin/settings")}
                 className="flex items-center gap-2.5 bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 hover:border-[#1450c8]/40 transition"
               >
                 <div className="w-7 h-7 rounded-lg bg-[#0b1f4b] text-[#f5b400] flex items-center justify-center font-bold text-xs">

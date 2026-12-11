@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { FileDown, FileSpreadsheet } from "lucide-react";
 import { exportToExcel, exportToPdf } from "@/lib/utils/export";
+import { fetchWithCache, getCachedData } from "@/lib/utils/fastFetch";
 
 interface ReportPayload {
   period: string;
@@ -52,15 +53,28 @@ export default function AdminReportsPage() {
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [classId, setClassId] = useState("");
   const [view, setView] = useState<"students" | "classes" | "teachers">("students");
-  const [data, setData] = useState<ReportPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+
+  const reportUrl = (() => {
+    const params = new URLSearchParams({ period, date });
+    if (classId) params.set("class_id", classId);
+    return `/api/admin/reports?${params.toString()}`;
+  })();
+  const initialCached = getCachedData<ReportPayload>(reportUrl);
+  const [data, setData] = useState<ReportPayload | null>(initialCached);
+  const [loading, setLoading] = useState(!initialCached);
 
   useEffect(() => {
     let active = true;
-    const params = new URLSearchParams({ period, date });
-    if (classId) params.set("class_id", classId);
-    fetch(`/api/admin/reports?${params.toString()}`)
-      .then((r) => r.json())
+    const cached = getCachedData<ReportPayload>(reportUrl);
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (active) {
+          setData(cached);
+          setLoading(false);
+        }
+      });
+    }
+    fetchWithCache<ReportPayload>(reportUrl, { freshWindowMs: 15000 })
       .then((d) => {
         if (active) setData(d);
       })
@@ -70,7 +84,7 @@ export default function AdminReportsPage() {
     return () => {
       active = false;
     };
-  }, [period, date, classId]);
+  }, [reportUrl]);
 
   function handleExportPdf() {
     if (!data) return;

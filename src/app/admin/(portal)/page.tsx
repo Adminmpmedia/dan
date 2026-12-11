@@ -15,6 +15,7 @@ import {
   BarChart3,
   ShieldCheck,
 } from "lucide-react";
+import { fetchWithCache, getCachedData } from "@/lib/utils/fastFetch";
 
 interface OverviewData {
   date: string;
@@ -55,20 +56,35 @@ interface OverviewData {
 }
 
 export default function AdminDashboardPage() {
-  const [data, setData] = useState<OverviewData | null>(null);
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [loading, setLoading] = useState(true);
+  const initialCache = getCachedData<OverviewData>(`/api/admin/overview?date=${date}`);
+  const [data, setData] = useState<OverviewData | null>(initialCache);
+  const [loading, setLoading] = useState(!initialCache);
 
   useEffect(() => {
     let active = true;
-    fetch(`/api/admin/overview?date=${date}`)
-      .then((r) => r.json())
+    const url = `/api/admin/overview?date=${date}`;
+    const cached = getCachedData<OverviewData>(url);
+    if (cached) {
+      Promise.resolve().then(() => {
+        if (active) {
+          setData(cached);
+          setLoading(false);
+        }
+      });
+    }
+    fetchWithCache<OverviewData>(url, { freshWindowMs: 8000 })
       .then((d) => {
         if (active) setData(d);
       })
       .finally(() => {
         if (active) setLoading(false);
       });
+
+    // Background warm-up for frequently clicked Admin tabs
+    void fetchWithCache("/api/admin/academics", { freshWindowMs: 25000 });
+    void fetchWithCache("/api/admin/students", { freshWindowMs: 20000 });
+    void fetchWithCache("/api/admin/teachers", { freshWindowMs: 20000 });
     return () => {
       active = false;
     };

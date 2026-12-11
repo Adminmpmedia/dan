@@ -2,27 +2,32 @@
 
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, XCircle, Clock, ShieldCheck } from "lucide-react";
+import { fetchWithCache, getCachedData, invalidateCache } from "@/lib/utils/fastFetch";
 import type { TeacherSignupRequest } from "@/lib/types/database";
 
 export default function AdminApprovalsPage() {
-  const [requests, setRequests] = useState<TeacherSignupRequest[]>([]);
+  const cachedInit = getCachedData<{ requests: TeacherSignupRequest[] }>(
+    "/api/admin/teacher-requests"
+  );
+  const [requests, setRequests] = useState<TeacherSignupRequest[]>(cachedInit?.requests ?? []);
   const [tab, setTab] = useState<"PENDING" | "APPROVED" | "REJECTED">("PENDING");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!cachedInit);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rejectTarget, setRejectTarget] = useState<TeacherSignupRequest | null>(null);
   const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState("");
 
-  async function loadRequests() {
-    setLoading(true);
-    const res = await fetch("/api/admin/teacher-requests");
-    const data = await res.json();
+  async function loadRequests(force = false) {
+    const data = await fetchWithCache<{ requests: TeacherSignupRequest[] }>(
+      "/api/admin/teacher-requests",
+      { force }
+    );
     setRequests(data.requests ?? []);
     setLoading(false);
   }
 
   useEffect(() => {
-    void Promise.resolve().then(() => loadRequests());
+    void Promise.resolve().then(() => loadRequests(true));
   }, []);
 
   async function handleDecision(id: string, decision: "APPROVE" | "REJECT", rejectionReason?: string) {
@@ -39,6 +44,18 @@ export default function AdminApprovalsPage() {
         setFeedback(data.error || "Action failed.");
         return;
       }
+      setRequests((prev) =>
+        prev.map((r) =>
+          r.id === id
+            ? {
+                ...r,
+                status: decision === "APPROVE" ? "APPROVED" : "REJECTED",
+                rejection_reason: rejectionReason ?? null,
+              }
+            : r
+        )
+      );
+      invalidateCache("/api/admin/");
       setFeedback(
         decision === "APPROVE"
           ? "Teacher account approved and activated."
@@ -46,7 +63,7 @@ export default function AdminApprovalsPage() {
       );
       setRejectTarget(null);
       setReason("");
-      await loadRequests();
+      await loadRequests(true);
     } finally {
       setBusyId(null);
     }

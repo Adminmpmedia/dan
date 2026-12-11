@@ -10,6 +10,7 @@ import {
   Lock,
   CheckCheck,
 } from "lucide-react";
+import { invalidateCache } from "@/lib/utils/fastFetch";
 
 interface AssignedSection {
   class_id: string;
@@ -115,6 +116,8 @@ function AttendanceMarkingInner() {
         setError(data.error || "Failed to save attendance.");
         return;
       }
+      invalidateCache("/api/teacher/");
+      invalidateCache("/api/admin/");
       setFeedback(
         alreadySubmitted
           ? "Attendance updated successfully."
