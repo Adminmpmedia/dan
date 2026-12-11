@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>D.A.V Inter College — School Management System</title>
+    <style>
+      :root {
+        --navy: #0b1f4b;
+        --navy-dark: #071535;
+        --royal: #1450c8;
+        --gold: #f5b400;
+        --bg: #f4f6fb;
+        --card: #ffffff;
+        --text: #0f172a;
+        --muted: #475569;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+      body {
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.5;
+      }
+      header {
+        background: linear-gradient(135deg, var(--navy-dark), var(--navy), #133273);
+        color: #ffffff;
+        border-bottom: 4px solid var(--gold);
+        padding: 1.25rem 1.5rem;
+      }
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.9rem;
+      }
+      .brand img {
+        width: 56px;
+        height: 56px;
+        border-radius: 999px;
+        background: #ffffff;
+        padding: 2px;
+        border: 2px solid var(--gold);
+        object-fit: contain;
+      }
+      .brand h1 {
+        font-size: 1.35rem;
+        font-weight: 800;
+      }
+      .brand p {
+        font-size: 0.85rem;
+        color: var(--gold);
+        font-weight: 600;
+      }
+      main {
+        padding: 2.5rem 1.5rem;
+      }
+      .notice {
+        background: #fffbeb;
+        border: 1.5px solid #f5b400;
+        border-radius: 16px;
+        padding: 1.15rem 1.25rem;
+        margin-bottom: 2rem;
+        color: #78350f;
+        font-size: 0.95rem;
+      }
+      .notice strong {
+        color: var(--navy);
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+        gap: 1.25rem;
+        margin-top: 1.5rem;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid #e2e8f0;
+        border-radius: 20px;
+        padding: 1.5rem;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+      }
+      .card h2 {
+        color: var(--navy);
+        font-size: 1.15rem;
+        margin-bottom: 0.5rem;
+      }
+      .card p,
+      .card li {
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+      .card ul {
+        margin-top: 0.75rem;
+        padding-left: 1.2rem;
+      }
+      .card li {
+        margin-bottom: 0.35rem;
+      }
+      .badge {
+        display: inline-block;
+        padding: 0.25rem 0.65rem;
+        border-radius: 999px;
+        background: #e0e7ff;
+        color: var(--navy);
+        font-size: 0.75rem;
+        font-weight: 700;
+        margin-bottom: 0.6rem;
+      }
+      .actions {
+        margin-top: 1.5rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem;
+      }
+      .btn {
+        display: inline-block;
+        padding: 0.7rem 1.15rem;
+        border-radius: 12px;
+        text-decoration: none;
+        font-weight: 700;
+        font-size: 0.9rem;
+      }
+      .btn-primary {
+        background: var(--navy);
+        color: var(--gold);
+      }
+      .btn-secondary {
+        background: #ffffff;
+        color: var(--navy);
+        border: 1px solid #cbd5e1;
+      }
+      code {
+        background: #e2e8f0;
+        padding: 0.15rem 0.4rem;
+        border-radius: 6px;
+        font-size: 0.85rem;
+      }
+      footer {
+        text-align: center;
+        padding: 1.5rem;
+        font-size: 0.8rem;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="wrap brand">
+        <img src="./public/images/dav-logo.png" alt="D.A.V Inter College Logo" />
+        <div>
+          <h1>D.A.V Inter College</h1>
+          <p>School Management &amp; Attendance System (Next.js + Supabase)</p>
+        </div>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <div class="notice">
+        <strong>Hosting Note (GitHub Pages vs. Live Full-Stack App):</strong>
+        GitHub Pages serves static HTML only and cannot run Next.js server APIs
+        (<code>/api/auth/*</code>, <code>/api/admin/*</code>, <code>/api/teacher/*</code>) or
+        server-side Supabase secrets. To run the complete live website with login, approvals, and
+        attendance database features, deploy this repository on
+        <strong>Vercel</strong> (free Next.js hosting) or run locally with
+        <code>npm install &amp;&amp; npm run dev</code>.
+      </div>
+
+      <div class="grid">
+        <section class="card">
+          <span class="badge">Administrator Portal</span>
+          <h2>Admin Panel (<code>/admin</code>)</h2>
+          <p>Complete institutional control over teachers, students, classes, and reports.</p>
+          <ul>
+            <li>One-time secure Admin setup (<code>/admin/setup</code>) &amp; login (<code>/admin/login</code>)</li>
+            <li>Teacher management, temporary passwords, and signup approvals</li>
+            <li>Student CRUD, CSV/Excel bulk import, and session promotion</li>
+            <li>Daily, weekly, and monthly attendance reports in PDF &amp; Excel</li>
+          </ul>
+        </section>
+
+        <section class="card">
+          <span class="badge">Faculty Portal</span>
+          <h2>Teacher Panel (<code>/teacher</code>)</h2>
+          <p>Fast, mobile-friendly attendance workspace for assigned classes.</p>
+          <ul>
+            <li>Teacher self-signup (<code>/teacher/signup</code>) with Admin approval lock</li>
+            <li>Class &rarr; Section &rarr; Date attendance marking with duplicate prevention</li>
+            <li>Mark All Present / Mark All Absent (with confirmation)</li>
+            <li>Read-only assigned student roster &amp; password-verified account settings</li>
+          </ul>
+        </section>
+      </div>
+
+      <div class="actions">
+        <a
+          class="btn btn-primary"
+          href="https://github.com/Adminmpmedia/dav-inter-college-school-management"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          View Source Repository on GitHub
+        </a>
+        <a
+          class="btn btn-secondary"
+          href="https://vercel.com/new/clone?repository-url=https://github.com/Adminmpmedia/dav-inter-college-school-management"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Deploy Full App on Vercel
+        </a>
+      </div>
+    </main>
+
+    <footer>&copy; 2026 D.A.V Inter College. Built with Next.js &amp; Supabase.</footer>
+  </body>
+</html>
